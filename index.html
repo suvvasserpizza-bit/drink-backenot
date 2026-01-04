@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>自動飲料機</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.1/firebase-database-compat.js"></script>
+<style>
+  body{margin:0;padding:0;font-family:'Noto Sans TC',sans-serif;
+    display:flex;flex-direction:column;align-items:center;min-height:100vh;padding-bottom:20px;
+    position:relative;overflow-x:hidden;
+    background:linear-gradient(135deg,#f9d423,#ff4e50);
+    animation:gradient 20s ease infinite;background-size:400% 400%;}
+  body.payment-page{background:linear-gradient(135deg,#36d1dc 0%,#5b86e5 100%);animation:none !important;}
+  @keyframes gradient{0%{background-position:0% 50%;}50%{background-position:100% 50%;}100%{background-position:0% 50%;}}
+  h1{font-size:2.2rem;color:#fff;text-align:center;padding:20px 16px;margin:0 0 10px;text-shadow:2px 2px 4px rgba(0,0,0,0.3);}
+  p{font-size:1.1rem;color:#fff;text-align:center;margin:10px 0;text-shadow:1px 1px 2px rgba(0,0,0,0.3);}
+  .container{width:95%;max-width:500px;background:rgba(255,255,255,0.15);backdrop-filter:blur(10px);border-radius:20px;padding:30px 20px;margin:20px 0;border:1px solid rgba(255,255,255,0.3);box-shadow:0 8px 32px rgba(0,0,0,0.1);}
+  .button{width:100%;padding:18px;margin:10px 0;font-size:1.2rem;color:white;border:none;border-radius:10px;cursor:pointer;transition:.2s;min-height:56px;display:flex;align-items:center;justify-content:space-between;font-weight:bold;}
+  .button:hover{transform:scale(1.05);}
+  .button .name{flex-grow:1;text-align:left;padding-left:20px;}
+  .button .price{width:80px;text-align:right;padding-right:20px;}
+  .blacktea{background:linear-gradient(45deg,#A52A2A,#8B0000);}
+  .greentea{background:linear-gradient(45deg,#4CAF50,#2E7D32);}
+  .milktea{background:linear-gradient(45deg,#d1a679,#a47551);}
+  .jelly{background:linear-gradient(45deg,#FF9F1C,#FF6F00);}
+  .aloe{background:linear-gradient(45deg,#7CB342,#558B2F);}
+  .none{background:linear-gradient(45deg,#B0B0B0,#9E9E9E);}
+  .normalice{background:linear-gradient(45deg,#FF6F61,#E53935);}
+  .noice{background:linear-gradient(45deg,#fff,#f5f5f5);color:#333;border:2px solid #333;}
+  .next-button{background:linear-gradient(45deg,#ffb74d,#f57c00);}
+  .prev-button{background:linear-gradient(45deg,#757575,#616161);}
+  .submit-button{background:linear-gradient(45deg,#ffb74d,#f57c00);flex:1;max-width:120px;}
+  .linepay-button{background:linear-gradient(45deg,#00C300,#00A300);}
+  .easycard-button{background:linear-gradient(45deg,#FF5722,#D84315);}
+  .flow-navigation{display:flex;justify-content:space-between;align-items:center;width:100%;margin:30px 0 10px;gap:15px;}
+  .prev-button,.next-button{flex:1;max-width:120px;}
+  .selected{color:#ffe082;font-weight:bold;}
+  .order-number{font-size:1.8rem;color:#ffe082;font-weight:bold;margin:20px 0;}
+  .cat-girl{position:fixed;bottom:30px;right:20px;width:160px;height:auto;border-radius:50%;box-shadow:0 10px 30px rgba(0,0,0,0.5);z-index:999;
+    animation:float 4s ease-in-out infinite, wink 10s infinite;pointer-events:none;transition:transform 0.3s;}
+  .cat-girl:hover{transform:scale(1.15)!important;}
+  @keyframes float{0%,100%{transform:translateY(0) rotate(0deg);}50%{transform:translateY(-20px) rotate(6deg);}}
+  @keyframes wink{0%,98%,100%{opacity:1;}99%{opacity:0.7;}}
+  @media(max-width:600px){.cat-girl{width:130px;bottom:20px;right:15px;}}
+</style>
+</head>
+<body>
+<div class="container" id="page-content"></div>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyC6iJdSAQRjZ1rylcaaoyVpWYbxT2aNeGY",
+  authDomain: "drinkmachine-d6275.firebaseapp.com",
+  databaseURL: "https://drinkmachine-d6275-default-rtdb.firebaseio.com",
+  projectId: "drinkmachine-d6275",
+  storageBucket: "drinkmachine-d6275.appspot.com",
+  messagingSenderId: "884969480731",
+  appId: "1:884969480731:web:2470e94a37bc9957f60ebe"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+let currentPage = 'home';
+let currentOrderId = null;
+const MY_CAT = 'https://i.imgur.com/q8gcqtx.png';
+
+function updateCatGirl(){
+  let cat = document.getElementById('cat-girl');
+  if(['home','drink','topping','size','confirm'].includes(currentPage)){
+    if(!cat){
+      cat=document.createElement('img');
+      cat.id='cat-girl'; cat.className='cat-girl'; cat.src=MY_CAT;
+      document.body.appendChild(cat);
+    }
+    cat.style.display='block';
+  }else if(cat){ cat.style.display='none'; }
+}
+
+function saveSelection(type,value){
+  localStorage.setItem(type,value);
+  if(type==='drink') navigateTo('topping');
+  else if(type==='size') navigateTo('confirm');
+}
+
+function toggleTopping(value) {
+  let toppings = JSON.parse(localStorage.getItem('toppings')) || [];
+  if (value === '不加配料') {
+    if (toppings.includes(value)) {
+      toppings = [];
+    } else {
+      toppings = [value];
+    }
+  } else {
+    const index = toppings.indexOf(value);
+    if (index > -1) {
+      toppings.splice(index, 1);
+    } else {
+      toppings.push(value);
+      const noneIndex = toppings.indexOf('不加配料');
+      if (noneIndex > -1) toppings.splice(noneIndex, 1);
+    }
+  }
+  localStorage.setItem('toppings', JSON.stringify(toppings));
+  renderPage();
+}
+
+function navigateTo(page){
+  currentPage=page;
+  document.body.className = page==='payment' ? 'payment-page' : '';
+  renderPage();
+  updateCatGirl();
+}
+
+function getNavigation(page){
+  let nav = '<div class="flow-navigation">';
+  if(page!=='home'){
+    const prev = {drink:'home',topping:'drink',size:'topping',confirm:'size',payment:'confirm'}[page];
+    if(prev) nav += `<button class="button prev-button" onclick="navigateTo('${prev}')">← 上一步</button>`;
+  }
+  if(!['complete','payment','confirm'].includes(page)){
+    const next = {home:'drink',drink:'topping',topping:'size',size:'confirm'}[page];
+    if(next) nav += `<button class="button next-button" onclick="navigateTo('${next}')">下一步 →</button>`;
+  }
+  nav += '</div>';
+  return nav;
+}
+
+function calculatePrice(){
+  const drink = localStorage.getItem('drink');
+  const size = localStorage.getItem('size')||'小杯';
+  const toppings = JSON.parse(localStorage.getItem('toppings')) || [];
+  let p = 0;
+  if(drink){ p += 15; if(size==='大杯') p += 5; }  // 飲料15元，大杯+5元
+  p += toppings.filter(t => t !== '不加配料').length * 5;  // 每種配料5元
+  return p;
+}
+
+function submitOrder(){
+  const timestamp = Date.now();
+  const toppings = JSON.parse(localStorage.getItem('toppings')) || [];
+  const order = {
+    drink: localStorage.getItem('drink')||'',
+    size: localStorage.getItem('size')||'小杯',
+    topping: toppings.length > 0 ? toppings.join(', ') : '不加配料',
+    totalPrice: calculatePrice(),
+    status: 'pending',
+    timestamp: timestamp
+  };
+  if(!order.drink) return alert('請至少選擇一種飲料！');
+ 
+  db.ref('orders/'+timestamp).set(order).then(()=>{
+    alert('訂單送出成功！\n總金額：'+order.totalPrice+' 元');
+    currentOrderId = timestamp;
+    localStorage.clear();
+    navigateTo('complete');
+  }).catch(e=>alert('上傳失敗：'+e.message));
+}
+
+function processPayment(m){
+  const c=document.getElementById('page-content');
+  c.innerHTML=`<h1>付款處理中</h1><p class="payment-status">正在使用 ${m} 付款...</p>`;
+  setTimeout(()=>{
+    c.innerHTML=`<h1>付款成功</h1><p class="payment-status">已完成 ${m} 付款！</p>`;
+    setTimeout(submitOrder,2500);
+  },2500);
+}
+
+function renderPage(){
+  const c=document.getElementById('page-content');
+  let h='';
+  if(currentPage==='home'){
+    h='<h1>歡迎光臨智慧飲料自動販賣機！</h1><p>這是一台結合科技與美味的智慧飲料機</p><p>從經典紅茶到香濃奶茶，多種選擇滿足您的口味</p><p>準備好了嗎？點擊『下一步』開始您的專屬飲料之旅</p>';
+    h+=getNavigation('home');
+  }else if(currentPage==='drink'){
+    h='<h1>請選擇您想喝的飲料</h1>';
+    if(localStorage.getItem('drink')) h+=`<p class="selected">目前選擇：${localStorage.getItem('drink')}</p>`;
+    h+='<button class="button blacktea" onclick="saveSelection(\'drink\',\'紅茶\')"><span class="name">經典紅茶</span><span class="price">15元</span></button>';
+    h+='<button class="button greentea" onclick="saveSelection(\'drink\',\'綠茶\')"><span class="name">茉香綠茶</span><span class="price">15元</span></button>';
+    h+='<button class="button milktea" onclick="saveSelection(\'drink\',\'奶茶\')"><span class="name">香濃奶茶</span><span class="price">15元</span></button>';
+    h+=getNavigation('drink');
+  }else if(currentPage==='topping'){
+    const toppings = JSON.parse(localStorage.getItem('toppings')) || [];
+    h='<h1>選擇您的配料</h1>';
+    if(toppings.length > 0) {
+      h+=`<p class="selected">目前選擇：${toppings.join('、')}</p>`;
+    } else {
+      h+=`<p class="selected">目前選擇：不加配料</p>`;
+    }
+    const jellyClass = toppings.includes('果凍') ? 'button jelly selected' : 'button jelly';
+    const aloeClass = toppings.includes('蘆薈') ? 'button aloe selected' : 'button aloe';
+    const noneClass = toppings.includes('不加配料') ? 'button none selected' : 'button none';
+    h+=`<button class="${jellyClass}" onclick="toggleTopping('果凍')"><span class="name">果凍 🍮</span><span class="price">5元</span></button>`;
+    h+=`<button class="${aloeClass}" onclick="toggleTopping('蘆薈')"><span class="name">蘆薈 🌿</span><span class="price">5元</span></button>`;
+    h+=`<button class="${noneClass}" onclick="toggleTopping('不加配料')"><span class="name">不加配料</span><span class="price">0元</span></button>`;
+    h+=getNavigation('topping');
+  }else if(currentPage==='size'){
+    h='<h1>選擇杯型</h1>';
+    if(localStorage.getItem('size')) h+=`<p class="selected">目前選擇：${localStorage.getItem('size')}</p>`;
+    h+='<button class="button normalice" onclick="saveSelection(\'size\',\'大杯\')"><span class="name">大杯</span><span class="price">+5元</span></button>';
+    h+='<button class="button noice" onclick="saveSelection(\'size\',\'小杯\')"><span class="name">小杯</span><span class="price">0元</span></button>';
+    h+=getNavigation('size');
+  }else if(currentPage==='confirm'){
+    const d=localStorage.getItem('drink')||'',
+          toppings = JSON.parse(localStorage.getItem('toppings')) || [],
+          t = toppings.length > 0 ? toppings.join('、') : '不加配料',
+          s=localStorage.getItem('size')||'小杯',
+          p=calculatePrice();
+    h='<h1>確認您的訂單</h1>';
+    h+=`<p>飲料：${d}</p><p>配料：${t}</p><p>杯型：${s}</p><p style="font-size:1.5rem;color:#ffe082;">總金額：${p} 元</p>`;
+    h+=getNavigation('confirm');
+    h=h.replace('</div>', `<button class="button submit-button" onclick="navigateTo('payment')">前往付款</button></div>`);
+  }else if(currentPage==='payment'){
+    h=`<h1>選擇付款方式</h1><p style="font-size:1.5rem;color:#ffe082;">訂單總金額：${calculatePrice()} 元</p>`;
+    h+='<button class="button linepay-button" onclick="processPayment(\'Line Pay\')">Line Pay</button>';
+    h+='<button class="button easycard-button" onclick="processPayment(\'悠遊付\')">悠遊付</button>';
+    h+=getNavigation('payment');
+  }else if(currentPage==='complete'){
+    h='<h1>感謝您的點餐！</h1>';
+    h+='<p>請將杯子放置於正確的位置上～</p>';
+    if(currentOrderId){
+      h+=`<p class="order-number">您的訂單編號：<br>${currentOrderId}</p>`;
+    }
+    h+='<button class="button next-button" onclick="location.reload()">重新點餐</button>';
+  }
+  c.innerHTML = h;
+}
+
+renderPage();
+updateCatGirl();
+</script>
+</body>
+</html>
